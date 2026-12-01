@@ -2,11 +2,11 @@
 
 Windows 10 이상에서 사용하는 Python / PySide6 기반의 화면 캡처·이미지 고정 프로그램입니다. Snipaste에서 영감을 받아 만들었으며, 이미지 위 직접 그리기와 한국어·영어 OCR, 텍스트 카드, 포터블 설정을 지원합니다.
 
-현재 버전: **0.6.0** · [변경 이력](CHANGELOG.md) · [배포 파일](https://github.com/0707soo/PySnip/releases)
+[최신 배포 버전](https://github.com/0707soo/PySnip/releases/latest) · [변경 이력](CHANGELOG.md)
 
 ## 설치와 업데이트
 
-1. Release에서 `PySnip-0.6.0-Windows-x64.zip`을 내려받아 쓰기 가능한 폴더에 풉니다.
+1. [최신 릴리스](https://github.com/0707soo/PySnip/releases/latest)에서 Windows x64 ZIP을 내려받아 쓰기 가능한 폴더에 풉니다.
 2. `PySnip.exe`를 실행합니다. Python 설치는 필요하지 않습니다.
 3. 업데이트할 때는 프로그램을 완전히 종료한 뒤 **EXE만 교체**합니다. 기존 INI와 이미지 복원 파일은 보관하세요.
 
@@ -118,9 +118,9 @@ python -m pip install pyinstaller pillow
 python build_release.py
 ```
 
-빌드 스크립트는 테스트 → 원본 SVG에서 ICO 생성 → PyInstaller 단일 EXE 생성 → EXE 자체 검사 → ZIP 패키징 순서로 동작합니다. 결과는 `dist/PySnip.exe`와 `dist/PySnip-0.6.0-Windows-x64.zip`입니다. ZIP에는 EXE, README, CHANGELOG를 담습니다. 생성되는 `PySnip.spec`, ICO, 중간 빌드 파일과 검증 로그는 Git에서 제외합니다.
+빌드 스크립트는 테스트 → 원본 SVG에서 ICO 생성 → PyInstaller 단일 EXE 생성 → EXE 자체 검사 → ZIP 패키징 순서로 동작합니다. 결과는 `dist/PySnip.exe`와 `dist/PySnip-<version>-Windows-x64.zip`입니다. ZIP에는 EXE, README, CHANGELOG를 담습니다. 생성되는 `PySnip.spec`, ICO, 중간 빌드 파일과 검증 로그는 Git에서 제외합니다.
 
-버전은 `version.py`, 변경 이력은 `CHANGELOG.md`에서 관리하며 배포 태그는 `v0.6.0` 형식입니다.
+버전은 `version.py`, 변경 이력은 `CHANGELOG.md`에서 관리하며 배포 태그는 `v<version>` 형식입니다.
 
 ## 현재 제한
 
