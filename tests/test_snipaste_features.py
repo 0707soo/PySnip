@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from annotation_ui import AnnotationCanvas, AnnotationDialog, Mark, render_marks
 from main import MainWindow
 from text_pin import normalize_card, render_card
-from pin_session import load_session
+from pin_session import load_session, save_session
 
 
 class SnipasteFeatureTests(unittest.TestCase):
@@ -109,6 +109,54 @@ class SnipasteFeatureTests(unittest.TestCase):
         self.assertEqual(pin.text_card['text'], 'new')
         self.assertIsNone(pin.draw_canvas)
         self.app.processEvents()
+
+    def test_restored_text_card_warns_before_discarding_flattened_annotations(self):
+        card = normalize_card({'text': 'original'})
+        pin = self.window.add_pin(render_card(card), QPoint(20, 20))
+        pin.text_card = card
+        pin.toggle_drawing()
+        pin.draw_canvas.commit(Mark('rectangle', QPointF(5, 5), QPointF(30, 30)))
+        pin.stop_drawing()
+        original = pin.pixmap.toImage()
+
+        def check_edit(restored, confirm=False):
+            self.assertIsNone(restored.draw_canvas)
+            self.window.open_text_editor(restored)
+            editor = self.window.editors[0]
+            editor.text.setPlainText('new')
+            with patch('main.QMessageBox.question', return_value=QMessageBox.StandardButton.No) as ask:
+                editor.save()
+                ask.assert_called_once()
+            self.assertEqual(restored.text_card, card)
+            self.assertEqual(restored.pixmap.toImage(), original)
+            if confirm:
+                with patch('main.QMessageBox.question', return_value=QMessageBox.StandardButton.Yes):
+                    editor.save()
+                self.assertFalse(restored.has_text_annotations())
+                self.assertEqual(restored.text_card['text'], 'new')
+            else:
+                editor.reject()
+
+        pin.close_without_confirmation()
+        self.window.restore_closed_pin()
+        check_edit(self.window.pins[0])
+        save_session(self.window.session_path, self.window.pins)
+        self.window.pins[0].close_without_confirmation()
+        self.window.restore_pins = True
+        self.window.restore_session()
+        check_edit(self.window.pins[0], confirm=True)
+
+    def test_old_session_text_card_warns_if_annotation_status_is_unknown(self):
+        card = normalize_card({'text': 'legacy'})
+        pin = self.window.add_pin(render_card(card), QPoint(20, 20))
+        pin.text_card = card
+        path = self.window.session_path
+        save_session(path, [pin])
+        self.assertFalse(load_session(path)[0][7])
+        old = json.loads(path.read_text(encoding='utf-8'))
+        del old['pins'][0]['text_annotations']
+        path.write_text(json.dumps(old), encoding='utf-8')
+        self.assertTrue(load_session(path)[0][7])
 
     def test_text_source_survives_history_session_and_old_session(self):
         self.app.clipboard().setText('persist 한글')

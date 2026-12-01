@@ -111,6 +111,7 @@ class PinWindow(QWidget):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         self.pixmap = pixmap
         self.text_card = None
+        self.flattened_annotations = False
         self.scale = 1.0
         self.locked = False
         self.thumbnail = False
@@ -267,6 +268,10 @@ class PinWindow(QWidget):
         self.stop_drawing()
         super().hideEvent(event)
 
+    def has_text_annotations(self):
+        return self.text_card is not None and (self.flattened_annotations
+                or bool(self.draw_canvas is not None and self.draw_canvas.marks))
+
     def replace_text_card(self, card, pixmap):
         self.stop_drawing()
         if self.draw_canvas is not None:
@@ -275,6 +280,7 @@ class PinWindow(QWidget):
             self.draw_canvas.deleteLater()
             self.draw_panel = self.draw_canvas = None
         self.text_card = dict(card)
+        self.flattened_annotations = False
         self.pixmap = pixmap
         self.resize_image()
         self.update()
@@ -377,6 +383,7 @@ class MainWindow(QMainWindow):
             pass
         self.restore_pins = str(self.settings.value('Session/restore_pins', False)).lower() in ('true', '1')
         self.session_path = Path(self.settings.fileName()).with_suffix('.session.json')
+        self.session_restore_failed = False
         self.ocr_auto_copy = str(self.settings.value('OCR/auto_copy', False)).lower() in ('true', '1')
         try:
             self.history_limit = min(999999, max(0, int(self.settings.value('History/limit', 0))))
@@ -468,7 +475,7 @@ class MainWindow(QMainWindow):
         self.restore_session()
         self.settings.setValue('Startup/has_started', True)
         self.settings.sync()
-        if (not started_before or not self.tray or not self.tray.isVisible()
+        if (not started_before or self.session_restore_failed or not self.tray or not self.tray.isVisible()
                 or self.settings.status() != QSettings.Status.NoError):
             self.show()
 
@@ -478,12 +485,15 @@ class MainWindow(QMainWindow):
         from pin_session import load_session
         try:
             records = load_session(self.session_path)
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            self.status.setText(f'고정 이미지 복원 실패: {exc}')
+        except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
+            self.session_restore_failed = True
+            self.status.setText(f'고정 이미지 복원 실패 (기존 파일 보존): {exc}')
             return
-        for pixmap, x, y, scale, locked, thumbnail, text_card in records:
+        self.session_restore_failed = False
+        for pixmap, x, y, scale, locked, thumbnail, text_card, annotated in records:
             pin = self.add_pin(pixmap, QPoint(x, y))
             pin.text_card = text_card
+            pin.flattened_annotations = annotated
             pin.scale = scale
             pin.thumbnail = thumbnail
             if locked:
@@ -622,7 +632,7 @@ class MainWindow(QMainWindow):
         self.capture_timer.start(180)
 
     def start_capture(self):
-        if self.quitting:
+        if self.quitting or not self.capturing:
             return
         try:
             # Grab every screen before showing any overlays.
@@ -644,6 +654,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, '캡처 실패', str(exc))
 
     def clear_overlays(self):
+        self.capture_timer.stop()
         for overlay in self.overlays:
             overlay.close()
         self.overlays.clear()
@@ -686,7 +697,10 @@ class MainWindow(QMainWindow):
     def remove_pin(self, pin):
         if pin in self.pins:
             if not self.quitting:
-                self.closed_pins.append((QPixmap(pin.pixmap), QPoint(pin.pos()), pin.scale, pin.locked, pin.thumbnail, dict(pin.text_card) if pin.text_card else None))
+                self.closed_pins.append((QPixmap(pin.pixmap), QPoint(pin.pos()), pin.scale,
+                                         pin.locked, pin.thumbnail,
+                                         dict(pin.text_card) if pin.text_card else None,
+                                         pin.has_text_annotations()))
                 self.trim_history()
             self.pins.remove(pin)
         if not self.pins:
@@ -709,11 +723,12 @@ class MainWindow(QMainWindow):
     def restore_closed_pin(self):
         if self.quitting or self.capturing or not self.closed_pins:
             return
-        pixmap, position, scale, locked, thumbnail, text_card = self.closed_pins.pop()
+        pixmap, position, scale, locked, thumbnail, text_card, annotated = self.closed_pins.pop()
         if self.pins_hidden:
             self.toggle_pins()
         pin = self.add_pin(pixmap, position)
         pin.text_card = text_card
+        pin.flattened_annotations = annotated
         pin.scale = scale
         pin.thumbnail = thumbnail
         if locked:
@@ -738,9 +753,9 @@ class MainWindow(QMainWindow):
                 return False
             if card == pin.text_card:
                 return True
-            if pin.draw_canvas is not None and pin.draw_canvas.marks:
+            if pin.has_text_annotations():
                 if QMessageBox.question(self, '텍스트 카드 수정',
-                        '텍스트를 수정하면 이 카드에 그린 주석이 사라집니다. 수정하시겠습니까?',
+                        '텍스트를 수정하면 이 카드에 그린 주석이 있다면 사라집니다. 수정하시겠습니까?',
                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                         QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                     return False
@@ -838,11 +853,12 @@ class MainWindow(QMainWindow):
             return
         self.quitting = True
         try:
-            if self.restore_pins:
-                from pin_session import save_session
-                save_session(self.session_path, self.pins)
-            else:
-                self.session_path.unlink(missing_ok=True)
+            if not self.session_restore_failed:
+                if self.restore_pins:
+                    from pin_session import save_session
+                    save_session(self.session_path, self.pins)
+                else:
+                    self.session_path.unlink(missing_ok=True)
         except OSError as exc:
             QMessageBox.warning(self, '고정 이미지 저장 실패', f'다음 실행을 위한 이미지를 저장하지 못했습니다.\n{exc}')
         self.capture_timer.stop()

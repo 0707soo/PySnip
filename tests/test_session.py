@@ -68,13 +68,21 @@ class SessionTests(unittest.TestCase):
             third.close()
 
     def test_corrupt_file_does_not_prevent_startup(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            settings = QSettings(str(Path(tmp)/'PySnip.ini'), QSettings.IniFormat)
-            settings.setValue('Session/restore_pins', True)
-            window = MainWindow(False, settings)
-            window.session_path.write_text('{invalid', encoding='utf-8')
-            window.restore_session()
-            self.assertEqual(window.pins, [])
-            self.assertIn('복원 실패', window.status.text())
-            window.cleanup()
-            window.close()
+        for raw in (b'{invalid', b'[]', b'{"version":1,"pins":[null]}',
+                    b'{"version":1,"pins":[{"x":4294967296,"y":0}]}'):
+            with self.subTest(raw=raw), tempfile.TemporaryDirectory() as tmp:
+                settings = QSettings(str(Path(tmp)/'PySnip.ini'), QSettings.IniFormat)
+                settings.setValue('Session/restore_pins', True)
+                window = MainWindow(False, settings)
+                window.session_path.write_bytes(raw)
+                try:
+                    window.restore_session()
+                    self.assertEqual(window.pins, [])
+                    self.assertIn('복원 실패', window.status.text())
+                    image = QPixmap(80, 40)
+                    image.fill()
+                    window.add_pin(image, QPoint(10, 10))
+                finally:
+                    window.cleanup()
+                    window.close()
+                self.assertEqual(window.session_path.read_bytes(), raw)

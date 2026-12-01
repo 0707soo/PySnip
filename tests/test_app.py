@@ -57,6 +57,24 @@ class AppTests(unittest.TestCase):
         self.assertEqual(forward, backward)
         self.assertEqual(forward, QRect(20, 30, 80, 70))
 
+    def test_reactivation_cancels_pending_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = QSettings(str(Path(directory) / 'test.ini'), QSettings.IniFormat)
+            window = MainWindow(False, settings)
+            try:
+                window.capture()
+                self.assertTrue(window.capture_timer.isActive())
+                window.activate_existing()
+                self.assertFalse(window.capturing)
+                self.assertFalse(window.capture_timer.isActive())
+                with patch('main.QApplication.screens') as screens:
+                    window.start_capture()  # A late timeout must be harmless.
+                    screens.assert_not_called()
+                self.assertEqual(window.overlays, [])
+            finally:
+                window.cleanup()
+                window.close()
+
     def test_capture_clipboard_and_pin_lifecycle(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
